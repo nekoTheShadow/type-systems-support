@@ -1,4 +1,4 @@
-import { parseBasic } from "npm:tiny-ts-parser@^0.1.6";
+import { error, parseBasic, typeShow } from "npm:tiny-ts-parser@^0.1.6";
 
 type Term =
     | { tag: "true" }
@@ -64,12 +64,12 @@ function typecheck(t: Term, tyEnv: TypeEnv): Type {
         case "if": {
             const condTy = typecheck(t.cond, tyEnv);
             if (condTy.tag !== "Boolean") {
-                throw "boolean expected";
+                error("boolean expected", t);
             }
             const thnTy = typecheck(t.thn, tyEnv);
             const elsTy = typecheck(t.els, tyEnv);
             if (!typeEq(thnTy, elsTy)) {
-                throw "then and else have different types";
+                error("then and else have different types", t);
             }
             return thnTy;
         }
@@ -78,17 +78,17 @@ function typecheck(t: Term, tyEnv: TypeEnv): Type {
         case "add": {
             const leftTy = typecheck(t.left, tyEnv);
             if (leftTy.tag !== "Number") {
-                throw "number expected";
+                error("number expected", t);
             }
             const rightTy = typecheck(t.right, tyEnv);
             if (rightTy.tag !== "Number") {
-                throw "number expected";
+                error("number expected", t);
             }
             return { tag: "Number" };
         }
         case "var": {
             if (tyEnv[t.name] === undefined) {
-                throw new Error(`unknown variable: ${t.name}`);
+                error(`unknown variable: ${t.name}`, t);
             }
             return tyEnv[t.name];
         }
@@ -103,15 +103,15 @@ function typecheck(t: Term, tyEnv: TypeEnv): Type {
         case "call": {
             const funcTy = typecheck(t.func, tyEnv);
             if (funcTy.tag !== "Func") {
-                throw new Error("function type expected");
+                error("function type expected", t);
             }
             if (funcTy.params.length !== t.args.length) {
-                throw new Error("wrong number of arguments");
+                error("wrong number of arguments", t);
             }
             for (let i = 0; i < funcTy.params.length; i++) {
                 const argTy = typecheck(t.args[i], tyEnv);
                 if (!typeEq(argTy, funcTy.params[i].type)) {
-                    throw new Error("parameter type mismatch");
+                    error("parameter type mismatch", t);
                 }
             }
             return funcTy.retType;
@@ -124,15 +124,13 @@ function typecheck(t: Term, tyEnv: TypeEnv): Type {
             const newTyEnv = { ...tyEnv, [t.name]: ty };
             return typecheck(t.rest, newTyEnv);
         }
-        default:
-            throw new Error("not implemented yet");
     }
 }
 
 console.log(typecheck(parseBasic("(x:boolean) => 42"), {}));
 console.log(typecheck(parseBasic("(x:boolean) => x"), {}));
 console.log(typecheck(parseBasic("((x:number) => x)(42)"), {}));
-// console.log(typecheck(parseBasic("((x:number) => x)(true)"), {}));
+
 const program = `
 const add = (x: number, y: number) => x + y;
 const select = (b: boolean, x: number, y: number) => b ? x : y;
@@ -140,3 +138,12 @@ const x = add(1, add(2, 3));
 const y = select(true, x, x);
 `;
 console.log(typecheck(parseBasic(program), {}));
+
+console.log(typeShow(typecheck(
+    parseBasic(`
+    (f: (x: number) => boolean) => f
+    `),
+    {},
+)));
+
+console.log(typecheck(parseBasic("((x:number) => x)(true)"), {}));
