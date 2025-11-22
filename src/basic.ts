@@ -1,4 +1,4 @@
-import { parseArith } from "npm:tiny-ts-parser@^0.1.6";
+import { parseBasic } from "npm:tiny-ts-parser@^0.1.6";
 
 type Term =
     | { tag: "true" }
@@ -55,19 +55,19 @@ function typeEq(ty1: Type, ty2: Type): boolean {
     }
 }
 
-function typecheck(t: Term): Type {
+function typecheck(t: Term, tyEnv: TypeEnv): Type {
     switch (t.tag) {
         case "true":
             return { tag: "Boolean" };
         case "false":
             return { tag: "Boolean" };
         case "if": {
-            const condTy = typecheck(t.cond);
+            const condTy = typecheck(t.cond, tyEnv);
             if (condTy.tag !== "Boolean") {
                 throw "boolean expected";
             }
-            const thnTy = typecheck(t.thn);
-            const elsTy = typecheck(t.els);
+            const thnTy = typecheck(t.thn, tyEnv);
+            const elsTy = typecheck(t.els, tyEnv);
             if (!typeEq(thnTy, elsTy)) {
                 throw "then and else have different types";
             }
@@ -76,17 +76,52 @@ function typecheck(t: Term): Type {
         case "number":
             return { tag: "Number" };
         case "add": {
-            const leftTy = typecheck(t.left);
+            const leftTy = typecheck(t.left, tyEnv);
             if (leftTy.tag !== "Number") {
                 throw "number expected";
             }
-            const rightTy = typecheck(t.right);
+            const rightTy = typecheck(t.right, tyEnv);
             if (rightTy.tag !== "Number") {
                 throw "number expected";
             }
             return { tag: "Number" };
         }
+        case "var": {
+            if (tyEnv[t.name] === undefined) {
+                throw new Error(`unknown variable: ${t.name}`);
+            }
+            return tyEnv[t.name];
+        }
+        case "func": {
+            const newTyEnv = { ...tyEnv };
+            for (const { name, type } of t.params) {
+                newTyEnv[name] = type;
+            }
+            const retType = typecheck(t.body, newTyEnv);
+            return { tag: "Func", params: t.params, retType };
+        }
+        case "call": {
+            const funcTy = typecheck(t.func, tyEnv);
+            if (funcTy.tag !== "Func") {
+                throw new Error("function type expected");
+            }
+            if (funcTy.params.length !== t.args.length) {
+                throw new Error("wrong number of arguments");
+            }
+            for (let i = 0; i < funcTy.params.length; i++) {
+                const argTy = typecheck(t.args[i], tyEnv);
+                if (!typeEq(argTy, funcTy.params[i].type)) {
+                    throw new Error("parameter type mismatch");
+                }
+            }
+            return funcTy.retType;
+        }
         default:
             throw new Error("not implemented yet");
     }
 }
+
+console.log(typecheck(parseBasic("(x:boolean) => 42"), {}));
+console.log(typecheck(parseBasic("(x:boolean) => x"), {}));
+console.log(typecheck(parseBasic("((x:number) => x)(42)"), {}));
+console.log(typecheck(parseBasic("((x:number) => x)(true)"), {}));
